@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-XCOM 2 Crash Viewer 1.6.1: reads XCOM 2: War of the Chosen crash dumps (XCom2.exe build 469133) in the browser.
+XCOM 2 Crash Viewer 1.6.2: reads XCOM 2: War of the Chosen crash dumps (XCom2.exe build 469133) in the browser.
 This one file is the whole program. It never changes your files, sends nothing anywhere and loads nothing else.
 The one thing it saves is in the browser's own storage: which folder you chose, and the path if you typed one.
 Everything in it is readable text, in this order:
@@ -859,7 +859,7 @@ ol.native li{border-top:1px solid var(--line);overflow-wrap:anywhere}
 @media(max-width:820px){#menu{left:0;right:auto}main{grid-template-columns:minmax(0,1fr)}main>section{padding:16px 16px 32px}#trail{margin:0 -16px 16px;padding:8px 16px 8px 8px}#right{border-inline-start:0;border-top:4px solid var(--ink)}header{padding:16px}#app header{flex-wrap:wrap}#app header>div:first-of-type{flex-basis:calc(100% - 64px)}#first{grid-template-columns:minmax(0,1fr)}#how{padding:16px;border-inline-start:0;border-top:1px solid var(--line)}.wide{padding:16px}.opt{display:none}#crashes td:first-child,th[data-sort=when],#otherhead th:first-child{width:112px}th[data-sort=what]{width:auto}}
 </style></head><body>
 <div id="home">
-  <header><div><h1>XCOM 2 Crash Viewer <small id="version">1.6.1</small></h1></div><button id="pick" title="For a dump someone sent you. You can also drop it here.">Open another dump</button></header>
+  <header><div><h1>XCOM 2 Crash Viewer <small id="version">1.6.2</small></h1></div><button id="pick" title="For a dump someone sent you. You can also drop it here.">Open another dump</button></header>
   <div id="place">
     <label for="path">Directory</label>
     <div id="box">
@@ -1192,6 +1192,8 @@ class Dump {
                 break;
             }
             case "StructProperty":
+                // A Pointer is declared as one 32-bit number, but it really holds a whole 64-bit address.
+                if (this.isObject(inner) && this.nameOf(inner) === "Pointer") { r.text = this.u32(at + 4) === null ? "not saved in this dump" : hex(this.ptr(at)); break; }
                 r.text = this.structText(inner, at);
                 if (this.isObject(inner)) r.more = { struct: inner, at };
                 break;
@@ -1209,6 +1211,9 @@ class Dump {
         }
         return parts.length ? "(" + parts.join(", ") + ")" : "";
     }
+    // The line in the .uc file where a function's or state's code starts, or 0 when the game has none. Classes are left
+    // out: they hold -1, or the line of their replication block.
+    lineOf(o) { const n = this.u32(o + S_LINE); return /^(Function|State)$/.test(this.classOf(o)) && n < 0x7FFFFFFF ? n : 0; }
     chain(s) { const c = []; for (let i = 0; i < 60 && this.isObject(s); i++) { c.push(s); s = this.ptr(s + S_SUPER); } return c; }
     expand(m, from) {
         const rows = [], page = 200;
@@ -1235,7 +1240,7 @@ class Dump {
         if (/^(Class|ScriptStruct|Function|State)$/.test(r.class)) {
             const s = this.ptr(o + S_SUPER);
             r.super = this.isObject(s) ? this.ref(s) : null;
-            r.line = this.u32(o + S_LINE);
+            r.line = this.lineOf(o);
             r.members = [];
             let f = this.ptr(o + S_CHILDREN);
             for (let i = 0; i < 5000 && this.isObject(f); i++) { r.members.push({ address: f, class: this.classOf(f), path: this.nameOf(f) }); f = this.ptr(f + F_NEXT); }
@@ -1313,7 +1318,7 @@ class Dump {
             const path = this.pathOf(node).split(".");
             frames.push({
                 at: sp + a, name: path[path.length - 1], owner: path.slice(1, -1).join("."), package: path[0], kind, function: this.ref(node),
-                self: this.isObject(self) ? this.ref(self) : null, declaration: kind === "Function" ? this.declaration(node) : kind + " " + path[path.length - 1], line: this.u32(node + S_LINE),
+                self: this.isObject(self) ? this.ref(self) : null, declaration: kind === "Function" ? this.declaration(node) : kind + " " + path[path.length - 1], line: this.lineOf(node),
                 progress: script && pos >= 0 && pos <= size && size ? pos / size : null, fromEngine: !join(v, a + 0x54), rows
             });
         }
